@@ -1,0 +1,59 @@
+Table client [headercolor: #3D428A] {
+  client_id bigint [pk]
+  account_no varchar(32) [not null, unique, note: 'Номер бонусного счёта, который покупатель называет кассиру']
+}
+
+Table family_group [headercolor: #3D428A] {
+  group_id bigint [pk]
+  created_at timestamp [not null]
+  closed_at timestamp
+}
+
+Table family_membership [headercolor: #3D428A] {
+  membership_id bigint [pk]
+  client_id bigint [not null, ref: > client.client_id]
+  group_id bigint [not null, ref: > family_group.group_id]
+  role varchar(12) [not null, note: 'OWNER или MEMBER']
+  joined_at timestamp [not null]
+  left_at timestamp [note: 'Пусто, пока клиент состоит в группе']
+  Note: '''
+  Ограничения уникальности
+  - Один клиент может иметь только одну активную запись об участии.
+  - Одна группа может иметь только одну активную запись с ролью владельца.
+  - Активной считается запись, у которой left_at IS NULL.
+  '''
+}
+
+Table family_invitation [headercolor: #3D428A] {
+  invitation_id bigint [pk]
+  client_id bigint [not null, ref: > client.client_id, note: 'Приглашённый клиент']
+  group_id bigint [not null, ref: > family_group.group_id]
+  sent_at timestamp [not null]
+  rules_accepted_at timestamp
+  sms_confirmed_at timestamp
+}
+
+Table family_account [headercolor: #6336B7] {
+  account_id bigint [pk, note: 'Номер семейного счёта']
+  group_id bigint [not null, unique]
+  balance int [not null, default: 0, note: 'Доступный баланс группы в бонусах']
+}
+
+Table purchase [headercolor: #3D428A] {
+  purchase_id varchar(64) [pk, note: 'Единый идентификатор покупки у ретейлера']
+  client_id bigint [not null, ref: > client.client_id]
+  channel varchar(12) [not null, note: 'POS или ONLINE']
+}
+
+Table bonus_operation [headercolor: #6336B7] {
+  operation_id uuid [pk, note: 'Один идентификатор для первого запроса и его повторов']
+  purchase_id varchar(64) [ref: > purchase.purchase_id, note: 'Обязателен для списания при покупке']
+  account_id bigint [ref: > family_account.account_id, note: 'Если клиент уже вышел из группы, LB сохраняет отказ без ссылки на семейный счёт']
+  operation_type varchar(20) [not null]
+  bonus_amount int [not null, note: 'Количество бонусов по запросу. При одобрении списывается вся запрошенная сумма']
+  status varchar(12) [not null, note: 'POSTED или DECLINED']
+  reason varchar(64) [note: 'Причина отказа']
+  occurred_at timestamp [not null]
+}
+
+Ref: family_group.group_id - family_account.group_id

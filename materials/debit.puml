@@ -1,0 +1,58 @@
+@startuml
+hide footbox
+skinparam dpi 192
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam sequenceMessageAlign center
+
+actor "Покупатель" as C
+actor "Кассир" as K
+participant "Касса POS" as P
+participant "Loyalty backend" as L #DCD0FF
+database "База данных лояльности" as D
+participant "Приложение" as A
+
+C -> K : Номер счёта и количество\nбонусов для списания
+K -> P : Вводит номер счёта\nи количество бонусов
+P -> L : HTTPS/REST. Списание\naccountNo, purchaseId,\noperationId, bonusAmount
+L -> D : SQL. Поиск операции\nпо operationId
+D --> L : Результат поиска
+
+alt Операция уже обработана
+  L --> P : HTTPS/REST. Прежний результат\noperationId, status,\ndebitedAmount или reason
+else Новый запрос
+  L -> D : SQL. Проверка участия по accountNo\nи баланса семейного счёта
+  D --> L : Участие в группе, семейный счёт\nи доступный баланс
+  L -> D : SQL. Найти или создать запись о покупке\npurchaseId, clientId, channel
+  D --> L : Запись о покупке доступна
+  alt Клиент состоит в группе и бонусов достаточно
+    L -> D : SQL. Уменьшить баланс и записать\nномер операции, покупку, счёт,\nсумму, время и статус
+    D --> L : Транзакция завершена
+    alt Касса получила ответ
+      L --> P : HTTPS/REST. Подтверждение\noperationId, status, debitedAmount
+    else Ответ потерян
+      L -x P : HTTPS/REST. Подтверждение не дошло
+      P -> L : HTTPS/REST. Запрос статуса\nпо operationId
+      L -> D : SQL. Поиск результата по operationId
+      D --> L : Статус и списанная сумма
+      L --> P : HTTPS/REST. Подтверждение\noperationId, status, debitedAmount
+    end
+  else Клиент не состоит в группе или бонусов недостаточно
+    L -> D : SQL. Сохранить отказ\noperationId, purchaseId, operationType,\nbonusAmount, occurredAt, status, reason,\naccountId (при наличии)
+    D --> L : Отказ сохранён
+    L --> P : HTTPS/REST. Отказ\noperationId, status, reason
+  end
+end
+
+P --> K : Сумма к оплате\nили причина отказа
+K --> C : Сообщает результат
+
+opt Действующий участник открывает историю группы после списания
+  A -> L : HTTPS/REST. Запрос истории группы\nпо сессии участника
+  L -> D : SQL. Проверка участия, запрос баланса\nи проведённых операций
+  D --> L : Баланс, вид операции,\nвремя и количество бонусов
+  L --> A : HTTPS/REST. Баланс и история\nbalance, type, occurredAt, bonusAmount
+end
+@enduml
